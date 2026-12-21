@@ -14,12 +14,7 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
 {
     private static readonly Uri _defaultAddress = new("https://a.klaviyo.com/");
     private volatile Uri? _validatedAddress;
-    private const string _cacheKeyPrefix = nameof(KlaviyoOpenApiHttpClient) + ":";
-    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
-    {
-        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
-        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
-    });
+    private readonly string _httpClientCacheKey = CreateCacheKey();
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
@@ -40,6 +35,13 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
             BaseAddress = ReferenceEquals(address, _defaultAddress) ? address : new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
             DefaultRequestHeaders = new Dictionary<string, string> { ["Accept"] = "application/vnd.api+json" }
         }, cancellationToken);
+    }
+
+    private static string CreateCacheKey()
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        Guid.NewGuid().TryWriteBytes(bytes);
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose() => httpClientCache.RemoveSync(_httpClientCacheKey);
