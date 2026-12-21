@@ -12,14 +12,20 @@ namespace Soenneker.Klaviyo.HttpClients;
 
 public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration configuration) : IKlaviyoOpenApiHttpClient
 {
+    private static readonly Uri _defaultAddress = new("https://a.klaviyo.com/");
     private volatile Uri? _validatedAddress;
-    private readonly string _httpClientCacheKey = $"{nameof(KlaviyoOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(KlaviyoOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        string? configuredUrl = configuration["Klaviyo:ClientBaseUrl"] ?? "https://a.klaviyo.com";
-        Uri? baseAddress = _validatedAddress;
-        if (baseAddress is null || !string.Equals(baseAddress.OriginalString, configuredUrl, StringComparison.Ordinal))
+        string? configuredUrl = configuration["Klaviyo:ClientBaseUrl"];
+        Uri? baseAddress = configuredUrl is null ? _defaultAddress : _validatedAddress;
+        if (configuredUrl is not null && (baseAddress is null || baseAddress.OriginalString != configuredUrl))
         {
             if (!Uri.TryCreate(configuredUrl, UriKind.Absolute, out baseAddress) ||
                 baseAddress.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(baseAddress.UserInfo) ||
@@ -29,9 +35,9 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
             _validatedAddress = baseAddress;
         }
 
-        return httpClientCache.Get(_httpClientCacheKey, baseAddress, static address => new HttpClientOptions
+        return httpClientCache.Get(_httpClientCacheKey, baseAddress!, static address => new HttpClientOptions
         {
-            BaseAddress = new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
+            BaseAddress = ReferenceEquals(address, _defaultAddress) ? address : new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
             DefaultRequestHeaders = new Dictionary<string, string> { ["Accept"] = "application/vnd.api+json" }
         }, cancellationToken);
     }
