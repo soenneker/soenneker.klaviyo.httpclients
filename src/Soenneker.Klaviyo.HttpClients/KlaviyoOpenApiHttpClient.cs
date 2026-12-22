@@ -14,7 +14,7 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
 {
     private static readonly Uri _defaultAddress = new("https://a.klaviyo.com/");
     private volatile Uri? _validatedAddress;
-    private string? _httpClientCacheKey;
+    private readonly string _httpClientCacheKey = CreateCacheKey();
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
@@ -30,29 +30,21 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
             _validatedAddress = baseAddress;
         }
 
-        return httpClientCache.Get(Volatile.Read(ref _httpClientCacheKey) ?? InitializeCacheKey(), baseAddress!, static address => new HttpClientOptions
+        return httpClientCache.Get(_httpClientCacheKey, baseAddress!, static address => new HttpClientOptions
         {
             BaseAddress = ReferenceEquals(address, _defaultAddress) ? address : new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
             DefaultRequestHeaders = new Dictionary<string, string> { ["Accept"] = "application/vnd.api+json" }
         }, cancellationToken);
     }
 
-    private string InitializeCacheKey()
+    private static string CreateCacheKey()
     {
         Span<byte> bytes = stackalloc byte[16];
         Guid.NewGuid().TryWriteBytes(bytes);
-        string key = System.Buffers.Text.Base64Url.EncodeToString(bytes);
-        return Interlocked.CompareExchange(ref _httpClientCacheKey, key, null) ?? key;
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
-    public void Dispose()
-    {
-        if (Volatile.Read(ref _httpClientCacheKey) is { } key)
-            httpClientCache.RemoveSync(key);
-    }
+    public void Dispose() => httpClientCache.RemoveSync(_httpClientCacheKey);
 
-    public ValueTask DisposeAsync()
-    {
-        return Volatile.Read(ref _httpClientCacheKey) is { } key ? httpClientCache.Remove(key) : default;
-    }
+    public ValueTask DisposeAsync() => httpClientCache.Remove(_httpClientCacheKey);
 }
