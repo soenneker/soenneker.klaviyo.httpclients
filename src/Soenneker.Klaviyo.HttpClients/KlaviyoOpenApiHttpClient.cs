@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Soenneker.Dtos.HttpClientOptions;
 using Soenneker.Klaviyo.HttpClients.Abstract;
 using Soenneker.Utils.HttpClientCache.Abstract;
+using Soenneker.Utils.HttpClientCache;
 
 namespace Soenneker.Klaviyo.HttpClients;
 
@@ -14,7 +15,7 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
 {
     private static readonly Uri _defaultAddress = new("https://a.klaviyo.com/");
     private volatile Uri? _validatedAddress;
-    private readonly string _httpClientCacheKey = CreateCacheKey();
+    private readonly string _httpClientCacheKey = HttpClientCacheKey.Create();
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
@@ -35,13 +36,6 @@ public sealed class KlaviyoOpenApiHttpClient(IHttpClientCache httpClientCache, I
             BaseAddress = ReferenceEquals(address, _defaultAddress) ? address : new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
             DefaultRequestHeaders = new Dictionary<string, string> { ["Accept"] = "application/vnd.api+json" }
         }, cancellationToken);
-    }
-
-    private static string CreateCacheKey()
-    {
-        Span<byte> bytes = stackalloc byte[16];
-        Guid.NewGuid().TryWriteBytes(bytes);
-        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose() => httpClientCache.RemoveSync(_httpClientCacheKey);
